@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oríva — Diário de Campo</title>
+<style>
+:root{--green:#344e41;--paper:#f5f2e9;--ink:#263b32}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Arial,sans-serif}header{background:var(--green);color:white;padding:24px 20px}header h1{margin:0}header p{margin:4px 0}main{max-width:900px;margin:auto;padding:22px 16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.card,.page{background:#fff;border:1px solid #ddd8cc;border-radius:12px;padding:20px;margin:14px 0}.card{cursor:pointer}.card:focus-visible,button:focus-visible{outline:3px solid #a0b7a2}button{border:0;border-radius:8px;background:var(--green);color:white;padding:11px 15px;cursor:pointer;margin:5px 5px 5px 0}button.secondary{background:#e3e9e1;color:var(--ink)}input,textarea{font:inherit;display:block;width:100%;padding:10px;margin:8px 0 16px;border:1px solid #aaa;border-radius:7px}textarea{min-height:190px;resize:vertical}.hidden{display:none}.date,.hint{color:#66766d;font-size:.9rem}.text{white-space:pre-wrap;overflow-wrap:anywhere}.media{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}.media img{max-width:180px;max-height:160px;object-fit:cover;border-radius:8px}.media video{max-width:100%;width:300px}.media audio{max-width:100%;width:300px}.attachment{display:block;padding:8px 0}.preview-title{font-weight:bold;margin-top:15px}label{font-weight:bold}small{display:block}.warning{border-left:3px solid #9d7441;padding-left:12px}
+</style>
+</head>
+<body>
+<header><h1>Oríva</h1><p>A memória construída ao longo dos caminhos.</p></header>
+<main>
+<section class="page" aria-label="Sincronização"><h2>Minha conta e armazenamento</h2><p id="syncStatus" role="status">Desconectado. Os textos ficam somente neste navegador até a sincronização.</p><button id="connectGoogle">Conectar Google Drive</button><button id="syncNow" class="secondary" disabled>Sincronizar agora</button><button id="disconnectGoogle" class="secondary" disabled>Desconectar</button><p class="hint">Primeiro configure o ID público do cliente OAuth no código. Não coloque chave secreta. Sincronização manual, com internet. Mantenha cópias de segurança enquanto testa.</p></section>
+<section id="home"><h2>Meus cadernos</h2><div id="notebooks" class="grid"></div><button id="addNotebook">+ Novo caderno</button></section>
+<section id="notebook" class="hidden"><button class="secondary" id="backHome">← Meus cadernos</button><h2 id="notebookTitle"></h2><button id="addEntry">+ Novo registro</button><div id="entries"></div></section>
+<section id="editor" class="hidden"><button class="secondary" id="backNotebook">← Voltar ao caderno</button><h2>Registro de campo</h2><label for="entryTitle">Título</label><input id="entryTitle"><label for="entryDate">Data</label><input id="entryDate" type="date"><label for="entryText">Anotações</label><textarea id="entryText" placeholder="Escreva suas observações..."></textarea><label for="entryFiles">Fotos, áudios, vídeos e documentos</label><input id="entryFiles" type="file" multiple accept="image/*,audio/*,video/*,.pdf,.doc,.docx,.txt"><p class="hint">Os anexos são enviados ao seu Drive somente quando conectado e com internet. Aguarde a confirmação antes de fechar a página.</p><div id="filePreview" class="media"></div><button id="saveEntry">Salvar registro</button></section>
+</main>
+<script>
+'use strict';
+const KEY='diario-cadernos-v2',OLD='diario-cadernos';
+let notebooks=[],currentNotebook=null,currentEntry=null,previewURLs=[];
+const el=id=>document.getElementById(id);
+function uid(){return (typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)}
+function load(){try{let v=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(v)){notebooks=v;return}let old=JSON.parse(localStorage.getItem(OLD)||'[]');if(Array.isArray(old)){notebooks=old.filter(n=>typeof n==='string').map(nome=>({id:uid(),nome,registros:[]}));if(notebooks.length)persist()}}catch(e){alert('Não foi possível ler os dados locais. Não apague seu arquivo de backup.')}}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(notebooks));return true}catch(e){alert('Não foi possível salvar os dados no navegador.');return false}}
+function show(id){for(const section of ['home','notebook','editor'])el(section).classList.toggle('hidden',section!==id)}
+function active(){return notebooks.find(n=>n.id===currentNotebook)}
+function renderNotebooks(){const box=el('notebooks');box.replaceChildren();notebooks.forEach(n=>{const card=document.createElement('article');card.className='card';card.tabIndex=0;card.setAttribute('role','button');const title=document.createElement('h3');title.textContent=n.nome;const count=document.createElement('p');count.textContent=(n.registros||[]).length+' registro(s)';card.append(title,count);const open=()=>{currentNotebook=n.id;openNotebook()};card.addEventListener('click',open);card.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open()}});box.append(card)})}
+function addNotebook(){const response=prompt('Nome do novo caderno:');if(response===null)return;const nome=response.trim();if(!nome)return alert('Digite um nome.');notebooks.push({id:uid(),nome,registros:[]});if(!persist()){notebooks.pop();return}renderNotebooks()}
+function openNotebook(){const n=active();if(!n){show('home');return}el('notebookTitle').textContent=n.nome;const box=el('entries');box.replaceChildren();(n.registros||[]).forEach(r=>{const card=document.createElement('article');card.className='page';const h=document.createElement('h3');h.textContent=r.titulo;const d=document.createElement('p');d.className='date';d.textContent=r.data||'Sem data';const p=document.createElement('p');p.className='text';p.textContent=r.texto;const b=document.createElement('button');b.textContent='Editar registro';b.addEventListener('click',()=>editEntry(r.id));card.append(h,d,p,b);for(const a of (r.anexos||[])){const link=document.createElement('button');link.className='secondary';link.textContent='Abrir anexo: '+a.nome;link.addEventListener('click',()=>openAttachment(a.id));card.append(link)}box.append(card)});show('notebook')}
+function clearPreview(){previewURLs.forEach(url=>URL.revokeObjectURL(url));previewURLs=[];el('filePreview').replaceChildren();el('entryFiles').value=''}
+function newEntry(){currentEntry=null;el('entryTitle').value='';el('entryDate').value=new Date().toLocaleDateString('en-CA');el('entryText').value='';clearPreview();show('editor')}
+function editEntry(id){const n=active(),r=n?.registros.find(x=>x.id===id);if(!r)return;currentEntry=id;el('entryTitle').value=r.titulo;el('entryDate').value=r.data||'';el('entryText').value=r.texto||'';clearPreview();show('editor')}
+async function saveEntry(){const n=active();if(!n)return;const titulo=el('entryTitle').value.trim(),data=el('entryDate').value,texto=el('entryText').value;if(!titulo)return alert('Digite um título.');const old=JSON.stringify(n.registros);if(currentEntry){const r=n.registros.find(x=>x.id===currentEntry);if(!r)return;Object.assign(r,{titulo,data,texto})}else n.registros.push({id:uid(),titulo,data,texto});if(!persist()){n.registros=JSON.parse(old);return}const files=[...el('entryFiles').files];if(files.length){if(!accessToken){alert('Texto salvo localmente, mas anexos NÃO foram salvos. Conecte o Google Drive e selecione os arquivos novamente.');return}try{const r=n.registros.find(x=>x.id===currentEntry)||n.registros[n.registros.length-1];r.anexos=r.anexos||[];for(const f of files){setStatus('Enviando '+f.name+'...');const uploaded=await uploadFile(f);r.anexos.push({id:uploaded.id,nome:f.name,tipo:f.type});}persist()}catch(e){alert('Falha ao enviar um anexo: '+e.message+'. Confira os arquivos no Drive antes de tentar novamente.');return}}clearPreview();openNotebook();if(accessToken)await syncDrive()}
+function previewFiles(){previewURLs.forEach(u=>URL.revokeObjectURL(u));previewURLs=[];const box=el('filePreview');box.replaceChildren();for(const file of el('entryFiles').files){const item=document.createElement('div');const name=document.createElement('small');name.textContent=file.name;item.append(name);if(file.type.startsWith('image/')||file.type.startsWith('audio/')||file.type.startsWith('video/')){const url=URL.createObjectURL(file);previewURLs.push(url);let media;if(file.type.startsWith('image/')){media=document.createElement('img');media.alt=file.name}else if(file.type.startsWith('audio/')){media=document.createElement('audio');media.controls=true}else{media=document.createElement('video');media.controls=true}media.src=url;item.append(media)}else{const mark=document.createElement('span');mark.textContent='📎 Documento selecionado (prévia do nome)';item.append(mark)}box.append(item)}}
+el('addNotebook').addEventListener('click',addNotebook);el('backHome').addEventListener('click',()=>{renderNotebooks();show('home')});el('addEntry').addEventListener('click',newEntry);el('backNotebook').addEventListener('click',()=>{clearPreview();openNotebook()});el('saveEntry').addEventListener('click',saveEntry);el('entryFiles').addEventListener('change',previewFiles);load();renderNotebooks();
+</script>
+
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+/* CONFIGURAÇÃO: substituir apenas o ID público do cliente OAuth, nunca a chave secreta. */
+const GOOGLE_CLIENT_ID = '318889071408-a1m1bp3iknvddrahi9clcq6eattnne1a.apps.googleusercontent.com';
+const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file';
+const DRIVE_DATA_NAME='oriva-cadernos.json';
+let accessToken='',tokenClient=null,driveDataId='';
+const setStatus=t=>{document.getElementById('syncStatus').textContent=t};
+const googleReady=()=>Boolean(window.google?.accounts?.oauth2);
+function connectGoogle(){
+ if(GOOGLE_CLIENT_ID.startsWith('COLE_AQUI')){alert('Antes, configure o ID público do cliente OAuth no index.html.');return}
+ if(!googleReady()){alert('A biblioteca de login ainda não carregou. Verifique a internet e tente novamente.');return}
+ tokenClient=google.accounts.oauth2.initTokenClient({client_id:GOOGLE_CLIENT_ID,scope:DRIVE_SCOPE,callback:async response=>{
+  if(response.error){setStatus('Falha de autenticação: '+response.error);return}
+  accessToken=response.access_token;document.getElementById('syncNow').disabled=false;document.getElementById('disconnectGoogle').disabled=false;
+  setStatus('Conectado. Verificando registros no Drive...');
+  try{await findDataFile();setStatus('Conectado. Clique em Sincronizar agora para enviar ou recuperar registros.')}catch(e){setStatus('Conectado, mas não foi possível consultar o Drive: '+e.message)}
+ }});
+ tokenClient.requestAccessToken({prompt:'consent'});
+}
+async function driveFetch(url,options={}){
+ if(!accessToken)throw Error('Conecte sua conta Google.');
+ const headers=new Headers(options.headers||{});headers.set('Authorization','Bearer '+accessToken);
+ const r=await fetch(url,{...options,headers});
+ if(!r.ok){if(r.status===401){accessToken='';setStatus('Sessão expirada. Conecte-se novamente.')}throw Error('Google Drive retornou '+r.status+': '+(await r.text()).slice(0,180))}
+ return r;
+}
+async function findDataFile(){
+ const q=encodeURIComponent("name = '"+DRIVE_DATA_NAME+"' and trashed = false");
+ const r=await driveFetch('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id,name),nextPageToken&page_size=100');
+ const j=await r.json();driveDataId=j.files?.[0]?.id||'';return driveDataId;
+}
+async function syncDrive(){
+ try{
+  setStatus('Sincronizando...');
+  await findDataFile();
+  if(driveDataId){
+   const r=await driveFetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(driveDataId)+'?alt=media');
+   const remote=await r.json();
+   if(!Array.isArray(remote))throw Error('Arquivo remoto não contém cadernos válidos.');
+   if(notebooks.length && JSON.stringify(notebooks)!==JSON.stringify(remote)){
+    const upload=confirm('Há registros diferentes neste navegador e no Drive. OK: enviar os dados deste navegador e SUBSTITUIR o arquivo remoto. Cancelar: manter o Drive e trazer os registros remotos para este navegador.');
+    if(!upload){notebooks=remote;if(!persist())throw Error('Não foi possível guardar os registros recuperados neste navegador.');renderNotebooks();show('home');setStatus('Registros recuperados do Drive.');return}
+   }else if(!notebooks.length){notebooks=remote;if(!persist())throw Error('Falha ao guardar os registros recuperados.');renderNotebooks();show('home');setStatus('Registros recuperados do Drive.');return}
+   const put=await driveFetch('https://www.googleapis.com/upload/drive/v3/files/'+encodeURIComponent(driveDataId)+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(notebooks)});
+   await put.json();setStatus('Cadernos sincronizados com o Drive.');
+  }else{
+   const metadata={name:DRIVE_DATA_NAME,mimeType:'application/json'};
+   const boundary='oriva'+Date.now();
+   const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+JSON.stringify(notebooks)+'\r\n--'+boundary+'--';
+   const r=await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
+   driveDataId=(await r.json()).id;setStatus('Primeiro arquivo de cadernos criado no Drive.');
+  }
+ }catch(e){setStatus('Sincronização NÃO concluída: '+e.message)}
+}
+async function uploadFile(file){
+ const metadata={name:'Oríva - '+file.name,description:'Anexo do diário de campo Oríva'};
+ const boundary='oriva'+Date.now();
+ const head=new TextEncoder().encode('--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+(file.type||'application/octet-stream')+'\r\n\r\n');
+ const tail=new TextEncoder().encode('\r\n--'+boundary+'--');
+ const body=new Blob([head,file,tail]);
+ const r=await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
+ return r.json();
+}
+async function openAttachment(id){
+ try{const r=await driveFetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media');const blob=await r.blob();const url=URL.createObjectURL(blob);window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ catch(e){alert('Não foi possível abrir o anexo: '+e.message)}
+}
+document.getElementById('connectGoogle').addEventListener('click',connectGoogle);
+document.getElementById('syncNow').addEventListener('click',syncDrive);
+document.getElementById('disconnectGoogle').addEventListener('click',()=>{accessToken='';tokenClient=null;document.getElementById('syncNow').disabled=true;document.getElementById('disconnectGoogle').disabled=true;setStatus('Desconectado. Os dados locais permanecem neste navegador.')});
+</script>
+</body></html>
